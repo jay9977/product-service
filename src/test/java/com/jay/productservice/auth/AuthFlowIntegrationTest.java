@@ -123,36 +123,9 @@ class AuthFlowIntegrationTest extends IntegrationTestSupport {
                 .andExpect(status().isOk());
     }
 
-    @Test
-    @DisplayName("replaying a rotated refresh token is refused and kills the whole family")
-    void detectsRefreshTokenReuse() throws Exception {
-        createUser("alice", PASSWORD, Role.USER);
-        String firstRefresh = login("alice", PASSWORD).get("refreshToken").asText();
-
-        String secondBody = mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(new RefreshRequest(firstRefresh))))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        String secondRefresh = objectMapper.readTree(secondBody).get("refreshToken").asText();
-
-        // An attacker replays the token that was already exchanged.
-        mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(new RefreshRequest(firstRefresh))))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message").value("Refresh token has already been used"));
-
-        // The legitimate holder's newer token was revoked by that detection too.
-        mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(new RefreshRequest(secondRefresh))))
-                .andExpect(status().isUnauthorized());
-
-        assertThat(refreshTokenRepository.findAll())
-                .isNotEmpty()
-                .allSatisfy(token -> assertThat(token.isRevoked()).isTrue());
-    }
+    // Reuse detection is covered in RefreshTokenReuseIntegrationTest, which runs
+    // without a test-managed transaction. It has to: the revocation and the
+    // failure it reports must survive a rollback, which is invisible here.
 
     @Test
     void rejectsAnUnknownRefreshToken() throws Exception {

@@ -100,6 +100,25 @@
         </dependency>
     </dependencies>
 
+    <profiles>
+        <!--
+            Activated with -Pdev alongside the 'dev' Spring profile. It puts H2 on
+            the runtime classpath so the API can be started with no external
+            database. Keeping it in a profile rather than in the main dependency
+            list means an in-memory database can never ship in the production jar.
+        -->
+        <profile>
+            <id>dev</id>
+            <dependencies>
+                <dependency>
+                    <groupId>com.h2database</groupId>
+                    <artifactId>h2</artifactId>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
+
     <build>
         <plugins>
             <plugin>

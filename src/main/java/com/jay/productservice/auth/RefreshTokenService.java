@@ -31,11 +31,15 @@ public class RefreshTokenService {
     private static final int TOKEN_BYTES = 64;
 
     private final RefreshTokenRepository refreshTokenRepository;
+    private final RefreshTokenRevoker refreshTokenRevoker;
     private final JwtProperties jwtProperties;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public RefreshTokenService(RefreshTokenRepository refreshTokenRepository, JwtProperties jwtProperties) {
+    public RefreshTokenService(RefreshTokenRepository refreshTokenRepository,
+                               RefreshTokenRevoker refreshTokenRevoker,
+                               JwtProperties jwtProperties) {
         this.refreshTokenRepository = refreshTokenRepository;
+        this.refreshTokenRevoker = refreshTokenRevoker;
         this.jwtProperties = jwtProperties;
     }
 
@@ -65,7 +69,9 @@ public class RefreshTokenService {
             User owner = stored.getUser();
             String username = owner.getUsername();
 
-            int revoked = refreshTokenRepository.revokeAllForUser(owner, Instant.now());
+            // Committed in its own transaction: the exception thrown below rolls
+            // this one back, which would otherwise undo the revocation entirely.
+            int revoked = refreshTokenRevoker.revokeAllForUser(owner.getId());
             log.warn("Replay of a revoked refresh token for user '{}'; revoked {} active token(s)",
                     username, revoked);
             throw new InvalidRefreshTokenException("Refresh token has already been used");
@@ -87,7 +93,7 @@ public class RefreshTokenService {
 
     @Transactional
     public void revokeAllForUser(User user) {
-        refreshTokenRepository.revokeAllForUser(user, Instant.now());
+        refreshTokenRepository.revokeAllForUser(user.getId(), Instant.now());
     }
 
     /** Keeps the table from growing without bound once tokens are long past use. */

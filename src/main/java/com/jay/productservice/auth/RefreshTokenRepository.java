@@ -1,6 +1,5 @@
 package com.jay.productservice.auth;
 
-import com.jay.productservice.user.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -20,8 +19,8 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
      * reading stale, still-valid-looking copies.
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update RefreshToken t set t.revokedAt = :now where t.user = :user and t.revokedAt is null")
-    int revokeAllForUser(@Param("user") User user, @Param("now") Instant now);
+    @Query("update RefreshToken t set t.revokedAt = :now where t.user.id = :userId and t.revokedAt is null")
+    int revokeAllForUser(@Param("userId") Long userId, @Param("now") Instant now);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from RefreshToken t where t.expiresAt < :cutoff")

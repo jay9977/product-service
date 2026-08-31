@@ -18,7 +18,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,6 +27,9 @@ class RefreshTokenServiceTest {
 
     @Mock
     private RefreshTokenRepository repository;
+
+    @Mock
+    private RefreshTokenRevoker revoker;
 
     private RefreshTokenService service;
     private User user;
@@ -40,7 +42,7 @@ class RefreshTokenServiceTest {
                 Duration.ofMinutes(15),
                 Duration.ofDays(7));
 
-        service = new RefreshTokenService(repository, properties);
+        service = new RefreshTokenService(repository, revoker, properties);
         user = new User("alice", "hashed", Role.USER);
     }
 
@@ -92,7 +94,7 @@ class RefreshTokenServiceTest {
                 .isInstanceOf(InvalidRefreshTokenException.class)
                 .hasMessageContaining("already been used");
 
-        verify(repository).revokeAllForUser(eq(user), any(Instant.class));
+        verify(revoker).revokeAllForUser(user.getId());
         verify(repository, never()).save(any(RefreshToken.class));
     }
 

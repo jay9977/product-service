@@ -75,6 +75,23 @@ mvn spring-boot:run
 Flyway creates the tables on first start. The application refuses to start if `JWT_SECRET`
 is shorter than 32 characters, rather than silently signing with a weak key.
 
+### Running with no database at all
+
+For a quick look at the API without provisioning MySQL, the `dev` profile runs it against
+an in-memory H2 database:
+
+```bash
+mvn spring-boot:run -Pdev -Dspring-boot.run.profiles=dev
+```
+
+That starts on port 8080 with an `admin` / `Admin@12345` account already seeded, and
+applies the same Flyway migrations MySQL gets, so the schema is identical. Data is
+discarded when the process stops.
+
+`-Pdev` is a Maven profile that puts H2 on the runtime classpath; `-Dspring-boot.run.profiles=dev`
+selects the Spring profile that points at it. Keeping H2 behind a Maven profile rather than
+in the main dependency list means an in-memory database can never end up in a production build.
+
 ---
 
 ## API reference
@@ -145,8 +162,8 @@ A paginated collection:
       "productName": "Mechanical Keyboard",
       "createdBy": "admin",
       "createdOn": "2026-08-31T10:15:30.123456Z",
-      "modifiedBy": null,
-      "modifiedOn": null
+      "modifiedBy": "admin",
+      "modifiedOn": "2026-08-31T10:15:30.123456Z"
     }
   ],
   "page": 0,
@@ -350,7 +367,7 @@ mvn test                  # unit + integration
 mvn verify                # adds the JaCoCo coverage report
 ```
 
-Last full run: **64 tests, 0 failures — 92.3% instruction coverage, 69.1% branch coverage**.
+Last full run: **65 tests, 0 failures — 92.1% instruction coverage, 69.1% branch coverage**.
 The HTML report lands at `target/site/jacoco/index.html`.
 
 | Suite | Type | What it proves |
@@ -361,12 +378,20 @@ The HTML report lands at `target/site/jacoco/index.html`.
 | `AdminBootstrapTest` | Unit, Mockito | Seeding runs only when enabled, configured and absent |
 | `ProductControllerTest` | Slice, `@WebMvcTest` | Routing, status codes, `Location` header, validation bodies, no internal detail in a 500 |
 | `ProductApiIntegrationTest` | Integration, `@SpringBootTest` | Full CRUD over real HTTP + a real database, role boundaries, pagination totals, cascade delete |
-| `AuthFlowIntegrationTest` | Integration, `@SpringBootTest` | Register → login → refresh → replay → logout, end to end |
+| `AuthFlowIntegrationTest` | Integration, `@SpringBootTest` | Register → login → refresh → logout, end to end |
+| `RefreshTokenReuseIntegrationTest` | Integration, **non-transactional** | Reuse detection against real commits: the family revocation must survive the exception that reports it |
 
 Integration tests run against **H2 in MySQL compatibility mode**, executing *the same
 Flyway migrations that production runs*. Testing against a Hibernate-generated schema would
-mean testing a schema that never ships. Each test runs in a transaction that is rolled back
-afterwards, so tests cannot see each other's data and can run in any order.
+mean testing a schema that never ships. Most tests run in a transaction that is rolled back
+afterwards, so they cannot see each other's data and can run in any order.
+
+`RefreshTokenReuseIntegrationTest` is deliberately the exception. Reuse detection has to
+revoke the token family *and then throw*, and those two things fight: the exception rolls
+back the transaction that did the revoking unless the revocation commits separately. A
+test-managed transaction hides that completely — everything looks revoked because nothing
+has committed or rolled back yet. So that test runs against real commits and cleans up
+afterwards. It is the test that caught the bug described in `PROJECT_GUIDE.md`.
 
 ---
 

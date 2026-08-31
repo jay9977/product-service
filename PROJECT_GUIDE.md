@@ -445,7 +445,7 @@ this unprompted is a strong signal in an interview.
 
 ## 7. How the tests work
 
-**64 tests. Two kinds, for two different jobs.**
+**65 tests. Three kinds, for three different jobs.**
 
 ### Unit tests — fast, isolated
 
@@ -482,13 +482,31 @@ application, real security filters, real Hibernate, real HTTP handling, against 
 If the migration is broken, the tests fail. Had the tests used a Hibernate-generated schema
 instead, they would be testing a schema that never ships.
 
-Each test method runs inside a transaction that is **rolled back** afterwards, so tests
+Most test methods run inside a transaction that is **rolled back** afterwards, so tests
 cannot pollute each other and can run in any order.
+
+### The one test that must not be transactional
+
+`RefreshTokenReuseIntegrationTest` has no `@Transactional`, on purpose.
+
+Reuse detection revokes the token family and then throws to fail the request. Those two
+actions are in tension: the exception rolls back the transaction that performed the
+revocation, unless the revocation commits in a transaction of its own
+(`Propagation.REQUIRES_NEW`).
+
+A test-managed transaction makes that impossible to see. Nothing commits and nothing rolls
+back until the test ends, so the revoked rows are visible in the persistence context and
+the assertion passes either way. **The test passes for the wrong reason.**
+
+This is a genuinely useful lesson to be able to state: `@Transactional` on a test is a
+convenience for isolation, but it changes the transactional behaviour of the code under
+test. Anything whose correctness *depends* on commit or rollback semantics has to be tested
+without it.
 
 ### Coverage
 
 `mvn verify` produces a JaCoCo report at `target/site/jacoco/index.html`.
-Current: **92.3% of instructions, 69.1% of branches.**
+Current: **92.1% of instructions, 69.1% of branches.**
 
 If asked about the branch figure: the uncovered branches are mostly defensive paths in
 configuration classes and the generic exception handler. Coverage is a smoke detector, not
@@ -563,6 +581,29 @@ includes the security paths proves a lot.
 > `GET`s, then a cache in front of product reads. For search specifically, `LIKE '%x%'`
 > can't use an index, so that's the first query I'd move to a FULLTEXT index or a search
 > service.
+
+**"Tell me about a bug you hit and how you found it."** *(Your strongest answer. Learn this one.)*
+> Reuse detection looked correct and the tests were green, but when I ran it against a real
+> MySQL instance the family revocation didn't stick. The replayed token was rejected, yet
+> the *other* token in the family still worked.
+>
+> The cause: `rotate()` is `@Transactional`. On detecting reuse it revoked the whole family
+> and then threw, to fail the request — and the throw rolled back the transaction that had
+> just done the revoking. The security control was undoing itself. The rejection was real,
+> but the revocation never reached the database.
+>
+> What made it worse is *why* my test missed it. The integration test was `@Transactional`
+> too, so everything ran in one test-managed transaction that rolls back at the end. Inside
+> it, the revoked rows were visible in the persistence context, so the assertion passed. The
+> test was passing for the wrong reason.
+>
+> Two fixes. The revocation moved into its own bean with
+> `@Transactional(propagation = REQUIRES_NEW)`, so it commits independently and survives the
+> exception — its own bean because Spring's proxy doesn't intercept self-invocation, so
+> calling a `REQUIRES_NEW` method on `this` would silently have run in the caller's
+> transaction and changed nothing. And I wrote a **non-transactional** integration test that
+> commits for real. I verified it fails against the old code with exactly the symptom I saw
+> live — a 200 where a 401 belonged — before fixing it.
 
 **"What's your testing strategy?"**
 > A pyramid. Fast unit tests with Mockito for business rules, a `@WebMvcTest` slice for the
